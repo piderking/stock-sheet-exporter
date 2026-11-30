@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 
@@ -54,6 +54,16 @@ app = FastAPI(
     openapi_tags=_OPENAPI_TAGS,
 )
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+@app.middleware("http")
+async def add_static_cache_headers(request: Request, call_next) -> Response:
+    """Ensure HTML and static JS/CSS revalidate on every page load after redeploys."""
+    response = await call_next(request)
+    path = request.url.path
+    if path in ("/", "/guide") or path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
 
 
 def _parse_or_400(payload: DataRequest) -> tuple[list[str], list[str]]:

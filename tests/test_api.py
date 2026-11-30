@@ -72,13 +72,20 @@ def test_pages_and_running_docs_serve_html() -> None:
     home = client.get("/")
     assert home.status_code == 200
     assert "text/html" in home.headers["content-type"]
+    assert home.headers.get("cache-control") == "no-cache"
     assert "Stock Sheet Exporter" in home.text
     assert "Copy for Excel" in home.text
     assert "columnSetButtons" in home.text
+    assert "/static/app.js?v=" in home.text
+
+    static_js = client.get("/static/app.js")
+    assert static_js.status_code == 200
+    assert static_js.headers.get("cache-control") == "no-cache"
 
     guide = client.get("/guide")
     assert guide.status_code == 200
     assert "text/html" in guide.headers["content-type"]
+    assert guide.headers.get("cache-control") == "no-cache"
     assert "Column Dictionary" in guide.text
 
     docs = client.get("/docs")

@@ -86,6 +86,7 @@
     deleteColumnSetEditorBtn: document.getElementById("deleteColumnSetEditorBtn"),
     cancelColumnSetEditorBtn: document.getElementById("cancelColumnSetEditorBtn"),
     // Column picker
+    columnsDetails: document.getElementById("columnsDetails"),
     columnCountHint: document.getElementById("columnCountHint"),
     columnSearchInput: document.getElementById("columnSearchInput"),
     columnsGrid: document.getElementById("columnsGrid"),
@@ -270,19 +271,26 @@
 
   // --- Editable Column Sets ---
 
+  function updateColumnSetEditorHint() {
+    el.columnSetPreviewHint.textContent = `Check or uncheck columns below (${state.selectedColumnKeys.length} selected), then click Save.`;
+  }
+
   function openColumnSetEditor(setId) {
     state.editingColumnSetId = setId;
     if (setId) {
       const target = state.columnSets.find((s) => s.id === setId);
       if (!target) return;
+      state.activeColumnSetId = target.id;
+      saveJson(STORAGE_KEYS.activeColumnSetId, state.activeColumnSetId);
+      applySelectedColumns(target.columns);
       el.columnSetNameInput.value = target.name;
-      el.columnSetPreviewHint.textContent = `Will save your ${state.selectedColumnKeys.length} currently checked columns`;
       el.deleteColumnSetEditorBtn.classList.remove("hidden");
     } else {
       el.columnSetNameInput.value = "";
-      el.columnSetPreviewHint.textContent = `${state.selectedColumnKeys.length} columns currently selected`;
       el.deleteColumnSetEditorBtn.classList.add("hidden");
     }
+    el.columnsDetails.open = true;
+    updateColumnSetEditorHint();
     el.columnSetEditorForm.classList.remove("hidden");
     el.columnSetNameInput.focus();
   }
@@ -304,6 +312,9 @@
     saveJson(STORAGE_KEYS.columns, state.selectedColumnKeys);
     renderColumnsPicker();
     renderColumnSets();
+    if (!el.columnSetEditorForm.classList.contains("hidden")) {
+      updateColumnSetEditorHint();
+    }
     if (state.symbols.length > 0) {
       fetchAndRender(false);
     }
