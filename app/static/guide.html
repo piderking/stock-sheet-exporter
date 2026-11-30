@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Guide &amp; Column Dictionary — Stock Sheet Exporter</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="page">
+    <header class="topbar">
+      <div class="topbar-title">
+        <h1>Guide &amp; Column Dictionary</h1>
+        <p class="subtitle">Running documentation, Excel export tips, live data sources, and every supported field.</p>
+      </div>
+      <div class="topbar-right">
+        <nav class="topbar-nav" aria-label="Navigation">
+          <a href="/" class="nav-link">← Back to App</a>
+          <a href="/docs" class="nav-link" target="_blank" rel="noopener">Swagger API Docs</a>
+          <a href="/redoc" class="nav-link" target="_blank" rel="noopener">ReDoc</a>
+        </nav>
+      </div>
+    </header>
+
+    <main class="stack">
+      <section class="card">
+        <h2>Quick Start for Excel</h2>
+        <div class="guide-grid">
+          <div class="guide-step">
+            <h3>1. Pick &amp; Edit Watchlists</h3>
+            <p>Type or paste symbols separated by commas, spaces, or newlines (<code>$AAPL</code> and lowercase work automatically). Click any watchlist pill to load it, or click <strong>✎</strong> to rename, edit symbols, or delete.</p>
+          </div>
+          <div class="guide-step">
+            <h3>2. Choose or Save Column Sets</h3>
+            <p>Use built-in <strong>Column Sets</strong> (<em>Dad's Core</em>, <em>Valuation</em>, <em>Dividends</em>, <em>Growth</em>, <em>Financials</em>, <em>Ownership</em>, <em>Technicals</em>, <em>All</em>) or customize checkboxes inside <strong>Choose Columns</strong> and save your own reusable column lists.</p>
+          </div>
+          <div class="guide-step">
+            <h3>3. Copy for Excel</h3>
+            <p>Pick your preferred revenue unit (<code>Raw $</code> for Excel formulas, <code>Billions</code> like <code>19.04</code>, or <code>Short</code> like <code>$19.04B</code>), click <strong>Copy for Excel</strong>, and press <code>Ctrl+V</code> into Excel.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Live Data Sources &amp; ADR Normalization</h2>
+        <p>Every request pulls live public market data across four complementary feeds with per-symbol TTL caching (5 minutes by default, bypassed when clicking <strong>Refresh</strong>):</p>
+        <ul>
+          <li><strong>StockAnalysis.com</strong> — Live price, market cap, enterprise value, valuation ratios, margins, balance sheet &amp; cash flows, institutional/insider ownership, short interest, dividend history, analyst targets, Altman Z &amp; Piotroski F scores.</li>
+          <li><strong>Yahoo Finance</strong> — Consensus EPS &amp; revenue estimates (current quarter, FY0, FY+1), latest reported quarter EPS/revenue/surprise, sector/industry, and ETF dividend yields. Automatically converts non-USD reporting currencies (e.g., <code>CNY</code> on ADRs like <code>BIDU</code>) using live Yahoo FX rates.</li>
+          <li><strong>TradingView Scanner</strong> — Batched TTM PEG ratio, RSI (14), SMA 50/200, multi-window price performance (1W to 1Y), and composite technical signal.</li>
+          <li><strong>WallStreetZen</strong> — Year-3 (<code>FY+2</code>) consensus EPS and revenue estimates aligned and scaled cleanly with Yahoo Finance fiscal years.</li>
+        </ul>
+      </section>
+
+      <section class="card">
+        <div class="sheet-toolbar">
+          <div class="sheet-heading-group">
+            <h2>Column Dictionary</h2>
+            <span id="dictCount" class="status-summary">Loading schema...</span>
+          </div>
+          <div class="sheet-actions">
+            <label class="sr-only" for="dictSearch">Filter columns</label>
+            <input
+              id="dictSearch"
+              type="search"
+              class="text-input text-input-small"
+              placeholder="Filter by name, group, source, or key..."
+            />
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Column Label</th>
+                <th>API Key</th>
+                <th>Group</th>
+                <th>Format</th>
+                <th>Primary Source</th>
+                <th>Description</th>
+              </tr>
+            </thead>
+            <tbody id="dictBody">
+              <tr><td colspan="6" class="empty-state">Loading columns from /api/schema...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>API Quick Reference</h2>
+        <p>Automate Excel or Python pulls directly against the JSON, TSV, and CSV endpoints:</p>
+        <pre class="code-block">curl -s -X POST https://stock-sheet-exporter-production.up.railway.app/api/export/tsv \
+  -H "Content-Type: application/json" \
+  -d '{"symbols":["BIDU","AAPL"],"columns":["symbol","price","pe_fwd","roe_ttm","eps_fy0","eps_fy1","eps_fy2"],"revenue_unit":"billions"}'</pre>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    (() => {
+      const dictBody = document.getElementById("dictBody");
+      const dictCount = document.getElementById("dictCount");
+      const dictSearch = document.getElementById("dictSearch");
+      let allColumns = [];
+
+      function render(term) {
+        const q = (term || "").trim().toLowerCase();
+        const filtered = allColumns.filter((c) =>
+          !q ||
+          c.label.toLowerCase().includes(q) ||
+          c.key.toLowerCase().includes(q) ||
+          c.group.toLowerCase().includes(q) ||
+          c.source.toLowerCase().includes(q) ||
+          (c.description || "").toLowerCase().includes(q)
+        );
+        dictCount.textContent = `${filtered.length} of ${allColumns.length} columns`;
+        dictBody.innerHTML = "";
+        if (filtered.length === 0) {
+          const tr = document.createElement("tr");
+          const td = document.createElement("td");
+          td.colSpan = 6;
+          td.className = "empty-state";
+          td.textContent = "No matching columns.";
+          tr.appendChild(td);
+          dictBody.appendChild(tr);
+          return;
+        }
+        for (const col of filtered) {
+          const tr = document.createElement("tr");
+          const cells = [
+            { text: col.label, cls: "cell-symbol" },
+            { text: col.key, code: true },
+            { text: col.group },
+            { text: col.format, badge: true },
+            { text: col.source, badge: true },
+            { text: col.description || "" },
+          ];
+          for (const item of cells) {
+            const td = document.createElement("td");
+            if (item.cls) td.className = item.cls;
+            if (item.code) {
+              const code = document.createElement("code");
+              code.textContent = item.text;
+              td.appendChild(code);
+            } else if (item.badge) {
+              const span = document.createElement("span");
+              span.className = "tag-badge";
+              span.textContent = item.text;
+              td.appendChild(span);
+            } else {
+              td.textContent = item.text;
+            }
+            tr.appendChild(td);
+          }
+          dictBody.appendChild(tr);
+        }
+      }
+
+      dictSearch.addEventListener("input", () => render(dictSearch.value));
+
+      fetch("/api/schema")
+        .then((r) => r.json())
+        .then((data) => {
+          allColumns = data.columns || [];
+          render("");
+        })
+        .catch(() => {
+          dictBody.innerHTML = '<tr><td colspan="6" class="empty-state">Failed to load /api/schema.</td></tr>';
+        });
+    })();
+  </script>
+</body>
+</html>

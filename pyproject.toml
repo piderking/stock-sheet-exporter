@@ -1,0 +1,10 @@
+[project]
+name = "stock-sheet-exporter"
+version = "0.1.0"
+description = "Simple Railway-hosted stock data exporter for copy-pasting into Excel"
+readme = "README.md"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

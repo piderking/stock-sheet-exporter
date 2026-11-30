@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Stock Sheet Exporter</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="page">
+    <header class="topbar">
+      <div class="topbar-title">
+        <h1>Stock Sheet Exporter</h1>
+        <p class="subtitle">Pick your symbols and columns, then copy and paste straight into Excel.</p>
+      </div>
+      <div class="topbar-right">
+        <nav class="topbar-nav" aria-label="Documentation links">
+          <a href="/guide" class="nav-link">Guide &amp; Columns</a>
+          <a href="/docs" class="nav-link" target="_blank" rel="noopener">API Docs</a>
+        </nav>
+        <div id="demoBadge" class="demo-badge hidden" title="Showing placeholder demo data until live sources are connected">
+          Demo Data
+        </div>
+      </div>
+    </header>
+
+    <div id="demoBanner" class="banner banner-info hidden">
+      <strong>Demo Mode:</strong> Using sample placeholder numbers right now so you can test selecting symbols and pasting into Excel.
+    </div>
+
+    <main class="stack">
+      <section class="card" aria-labelledby="pick-symbols-heading">
+        <div class="card-header">
+          <h2 id="pick-symbols-heading">1. Pick Symbols &amp; Columns</h2>
+        </div>
+
+        <form id="symbolForm" class="symbol-input-row" autocomplete="off">
+          <label class="sr-only" for="symbolInput">Enter stock symbols</label>
+          <input
+            id="symbolInput"
+            type="text"
+            class="text-input"
+            placeholder="Type or paste symbols (e.g. BIDU, AAPL, MSFT, NVDA)..."
+          />
+          <button type="submit" id="addSymbolsBtn" class="btn btn-secondary">Add</button>
+          <button type="button" id="getDataBtn" class="btn btn-primary">Get Data</button>
+          <button type="button" id="clearSymbolsBtn" class="btn btn-ghost">Clear</button>
+        </form>
+
+        <div id="symbolChips" class="chips" aria-live="polite"></div>
+
+        <!-- Editable Watchlists -->
+        <div class="lists-row">
+          <span class="row-label">Watchlists:</span>
+          <div id="watchlistButtons" class="pill-list"></div>
+          <button type="button" id="updateWatchlistBtn" class="btn btn-small btn-accent hidden">
+            Update
+          </button>
+          <button type="button" id="newWatchlistBtn" class="btn btn-small btn-outline">
+            + New Watchlist
+          </button>
+          <button type="button" id="resetWatchlistsBtn" class="btn btn-small btn-ghost" title="Restore starter watchlists">
+            Reset
+          </button>
+        </div>
+
+        <form id="watchlistEditorForm" class="inline-editor hidden">
+          <div class="inline-editor-fields">
+            <label class="sr-only" for="watchlistNameInput">Watchlist name</label>
+            <input
+              id="watchlistNameInput"
+              type="text"
+              class="text-input text-input-small"
+              placeholder="Watchlist name (e.g. Dad's Core)..."
+              maxlength="40"
+              required
+            />
+            <label class="sr-only" for="watchlistSymbolsInput">Watchlist symbols</label>
+            <input
+              id="watchlistSymbolsInput"
+              type="text"
+              class="text-input text-input-small text-input-wide"
+              placeholder="Symbols (e.g. BIDU, AAPL, MSFT)..."
+              required
+            />
+            <button type="button" id="useCurrentChipsBtn" class="btn btn-small btn-secondary">
+              Use Current Chips
+            </button>
+          </div>
+          <div class="inline-editor-actions">
+            <button type="submit" id="saveWatchlistEditorBtn" class="btn btn-small btn-primary">Save</button>
+            <button type="button" id="deleteWatchlistEditorBtn" class="btn btn-small btn-danger hidden">Delete</button>
+            <button type="button" id="cancelWatchlistEditorBtn" class="btn btn-small btn-ghost">Cancel</button>
+          </div>
+        </form>
+
+        <!-- Editable Saved Column Lists -->
+        <div class="lists-row">
+          <span class="row-label">Column Sets:</span>
+          <div id="columnSetButtons" class="pill-list"></div>
+          <button type="button" id="updateColumnSetBtn" class="btn btn-small btn-accent hidden">
+            Update
+          </button>
+          <button type="button" id="newColumnSetBtn" class="btn btn-small btn-outline">
+            + Save Column Set
+          </button>
+          <button type="button" id="resetColumnSetsBtn" class="btn btn-small btn-ghost" title="Restore default column sets">
+            Reset
+          </button>
+        </div>
+
+        <form id="columnSetEditorForm" class="inline-editor hidden">
+          <div class="inline-editor-fields">
+            <label class="sr-only" for="columnSetNameInput">Column set name</label>
+            <input
+              id="columnSetNameInput"
+              type="text"
+              class="text-input text-input-small"
+              placeholder="Column set name (e.g. Value Screen)..."
+              maxlength="40"
+              required
+            />
+            <span id="columnSetPreviewHint" class="muted editor-hint"></span>
+          </div>
+          <div class="inline-editor-actions">
+            <button type="submit" id="saveColumnSetEditorBtn" class="btn btn-small btn-primary">Save Current Columns</button>
+            <button type="button" id="deleteColumnSetEditorBtn" class="btn btn-small btn-danger hidden">Delete</button>
+            <button type="button" id="cancelColumnSetEditorBtn" class="btn btn-small btn-ghost">Cancel</button>
+          </div>
+        </form>
+
+        <!-- Collapsible Column Picker -->
+        <details id="columnsDetails" class="columns-details">
+          <summary class="columns-summary">
+            Choose Columns <span id="columnCountHint" class="muted"></span>
+          </summary>
+          <div class="columns-panel">
+            <div class="columns-actions">
+              <label class="sr-only" for="columnSearchInput">Search columns</label>
+              <input
+                id="columnSearchInput"
+                type="search"
+                class="text-input text-input-small"
+                placeholder="Search columns (e.g. margin, PE, RSI)..."
+              />
+              <button type="button" id="selectAllColsBtn" class="btn btn-small btn-outline">All</button>
+              <button type="button" id="resetColsBtn" class="btn btn-small btn-outline">Dad's Core (17)</button>
+            </div>
+            <div id="columnsGrid" class="columns-grid"></div>
+          </div>
+        </details>
+      </section>
+
+      <section class="card" aria-labelledby="sheet-heading">
+        <div class="sheet-toolbar">
+          <div class="sheet-heading-group">
+            <h2 id="sheet-heading">2. Spreadsheet Data</h2>
+            <span id="statusSummary" class="status-summary">Ready</span>
+          </div>
+
+          <div class="sheet-actions">
+            <label class="checkbox-label">
+              <input type="checkbox" id="includeHeadersCheckbox" checked />
+              <span>Include headers</span>
+            </label>
+            <label class="sr-only" for="revenueUnitSelect">Revenue copy format</label>
+            <select id="revenueUnitSelect" class="select-input" title="How revenue and dollar totals are copied to Excel">
+              <option value="raw">Rev: Raw $</option>
+              <option value="billions">Rev: Billions (19.04)</option>
+              <option value="short">Rev: Short ($19.04B)</option>
+            </select>
+            <button type="button" id="refreshBtn" class="btn btn-secondary">Refresh</button>
+            <button type="button" id="downloadCsvBtn" class="btn btn-outline">Download CSV</button>
+            <button type="button" id="copyExcelBtn" class="btn btn-excel">Copy for Excel</button>
+          </div>
+        </div>
+
+        <div id="copyFeedback" class="copy-feedback hidden" role="status" aria-live="polite">
+          Copied! Paste into Excel (Ctrl+V)
+        </div>
+
+        <div id="warningBanner" class="banner banner-warn hidden" role="alert"></div>
+        <div id="errorBanner" class="banner banner-error hidden" role="alert"></div>
+
+        <div class="table-wrap">
+          <table id="dataTable" class="data-table">
+            <thead id="tableHead"></thead>
+            <tbody id="tableBody">
+              <tr>
+                <td class="empty-state">Add symbols above and click <strong>Get Data</strong>.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>
