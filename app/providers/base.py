@@ -32,3 +32,7 @@ class BaseDataProvider(ABC):
 
         results = await asyncio.gather(*(_fetch_one(sym) for sym in symbols))
         return dict(results)
+
+    async def search_symbols(self, query: str, limit: int = 8) -> list[dict[str, str]]:
+        """Search stock/ETF symbols by ticker or company name."""
+        return []

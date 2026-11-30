@@ -412,3 +412,28 @@ class MockDataProvider(BaseDataProvider):
             merged = {**base, **sample, "symbol": upper}
             return merged
         return base
+
+    async def search_symbols(self, query: str, limit: int = 8) -> list[dict[str, str]]:
+        """Search sample tickers by symbol prefix/substring or company name."""
+        q = query.strip().lstrip("$").lower()
+        if not q:
+            return []
+
+        prefix_matches: list[dict[str, str]] = []
+        sub_matches: list[dict[str, str]] = []
+        for sym, info in _SAMPLE_TICKERS.items():
+            name = str(info.get("company_name") or sym)
+            exch = str(info.get("exchange") or "")
+            asset_type = "ETF" if info.get("sector") == "ETF" else "Equity"
+            entry = {
+                "symbol": sym,
+                "name": name,
+                "exchange": exch,
+                "type": asset_type,
+            }
+            if sym.lower().startswith(q):
+                prefix_matches.append(entry)
+            elif q in sym.lower() or q in name.lower():
+                sub_matches.append(entry)
+
+        return (prefix_matches + sub_matches)[: max(1, limit)]

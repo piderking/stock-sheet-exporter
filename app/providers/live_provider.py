@@ -852,6 +852,76 @@ def parse_tradingview_scan(payload: dict[str, Any]) -> dict[str, dict[str, Any]]
     return mapped
 
 
+def parse_yahoo_search_results(payload: dict[str, Any], limit: int = 8) -> list[dict[str, str]]:
+    """Parse Yahoo Finance search JSON, prioritizing US Equity/ETF tickers."""
+    quotes = payload.get("quotes")
+    if not isinstance(quotes, list):
+        return []
+
+    us_like: list[dict[str, str]] = []
+    intl: list[dict[str, str]] = []
+    seen: set[str] = set()
+
+    for q in quotes:
+        if not isinstance(q, dict):
+            continue
+        qtype = str(q.get("quoteType") or "").upper()
+        if qtype not in ("EQUITY", "ETF"):
+            continue
+        sym = str(q.get("symbol") or "").strip().upper()
+        if not sym or sym in seen:
+            continue
+        seen.add(sym)
+
+        entry = {
+            "symbol": sym,
+            "name": str(q.get("longname") or q.get("shortname") or sym),
+            "exchange": str(q.get("exchDisp") or q.get("exchange") or ""),
+            "type": str(q.get("typeDisp") or qtype.title()),
+        }
+        # Foreign exchange listings on Yahoo usually have a dotted suffix (e.g., APC.DE, APC.F)
+        if "." in sym and not sym.endswith((".A", ".B", ".C")):
+            intl.append(entry)
+        else:
+            us_like.append(entry)
+
+    return (us_like + intl)[: max(1, limit)]
+
+
+def parse_stockanalysis_search_results(
+    payload: dict[str, Any],
+    limit: int = 8,
+) -> list[dict[str, str]]:
+    """Parse StockAnalysis /api/search JSON for US stocks and ETFs."""
+    items = payload.get("data")
+    if not isinstance(items, list):
+        return []
+
+    results: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        t = str(item.get("t") or "").lower()
+        if t not in ("s", "e"):
+            continue
+        sym = str(item.get("s") or "").strip().upper()
+        if not sym or sym in seen:
+            continue
+        seen.add(sym)
+        results.append(
+            {
+                "symbol": sym,
+                "name": str(item.get("n") or sym),
+                "exchange": "US",
+                "type": "ETF" if t == "e" else "Equity",
+            }
+        )
+        if len(results) >= max(1, limit):
+            break
+    return results
+
+
 class LiveMarketDataProvider(BaseDataProvider):
     """Live provider combining StockAnalysis, Yahoo Finance, TradingView, and WallStreetZen."""
 
@@ -866,6 +936,7 @@ class LiveMarketDataProvider(BaseDataProvider):
         self._crumb_expires: float = 0.0
         self._crumb_lock = asyncio.Lock()
         self._fx_cache: dict[str, tuple[float, float]] = {}
+        self._search_cache: dict[tuple[str, int], tuple[float, list[dict[str, str]]]] = {}
 
     async def _get_client(self) -> httpx.AsyncClient:
         async with self._client_lock:
@@ -1055,6 +1126,51 @@ class LiveMarketDataProvider(BaseDataProvider):
                 except Exception:
                     continue
         return {"eps_by_year": {}, "rev_by_year": {}}
+
+    async def search_symbols(self, query: str, limit: int = 8) -> list[dict[str, str]]:
+        """Search stock and ETF symbols via Yahoo Finance with StockAnalysis fallback."""
+        cleaned = query.strip().lstrip("$")
+        if not cleaned:
+            return []
+
+        capped = max(1, min(limit, 20))
+        cache_key = (cleaned.lower(), capped)
+        now = time.monotonic()
+        cached = self._search_cache.get(cache_key)
+        if cached is not None and now < cached[0]:
+            return cached[1]
+
+        client = await self._get_client()
+        results: list[dict[str, str]] = []
+
+        try:
+            resp = await client.get(
+                "https://query1.finance.yahoo.com/v1/finance/search",
+                params={
+                    "q": cleaned,
+                    "quotesCount": max(capped * 2, 12),
+                    "newsCount": 0,
+                },
+            )
+            if resp.status_code == 200:
+                results = parse_yahoo_search_results(resp.json(), limit=capped)
+        except Exception:
+            results = []
+
+        if not results:
+            try:
+                sa_resp = await client.get(
+                    "https://stockanalysis.com/api/search",
+                    params={"q": cleaned},
+                )
+                if sa_resp.status_code == 200:
+                    results = parse_stockanalysis_search_results(sa_resp.json(), limit=capped)
+            except Exception:
+                results = []
+
+        if results:
+            self._search_cache[cache_key] = (time.monotonic() + 600.0, results)
+        return results
 
     async def fetch_symbol(self, symbol: str) -> dict[str, Any]:
         """Fetch live metrics for a single symbol via the shared batch pipeline."""

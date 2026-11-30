@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 
@@ -16,6 +16,7 @@ from app.schema import (
     ExportRequest,
     HealthResponse,
     SchemaResponse,
+    SearchResponse,
 )
 from app.services.export import rows_to_csv, rows_to_tsv
 from app.services.fetcher import MarketDataService, get_provider
@@ -128,6 +129,21 @@ async def schema() -> SchemaResponse:
         columns=COLUMN_DEFINITIONS,
         presets=COLUMN_PRESETS,
     )
+
+
+@app.get(
+    "/api/search",
+    response_model=SearchResponse,
+    tags=["Market Data"],
+    summary="Autocomplete stock and ETF symbols",
+    description="Search ticker symbols and company names for instant picker autocomplete.",
+)
+async def search_symbols(
+    q: str = Query(..., min_length=1, max_length=60, description="Ticker or company name query"),
+    limit: int = Query(8, ge=1, le=20, description="Maximum number of suggestions"),
+) -> SearchResponse:
+    """Return autocomplete ticker/company suggestions."""
+    return await market_service.search_symbols(q, limit=limit)
 
 
 @app.post(

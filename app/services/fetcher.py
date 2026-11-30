@@ -7,7 +7,7 @@ from typing import Any
 from app.providers.base import BaseDataProvider
 from app.providers.live_provider import LiveMarketDataProvider
 from app.providers.mock_provider import MockDataProvider
-from app.schema import DataResponse, SymbolRow, get_columns
+from app.schema import DataResponse, SearchResponse, SymbolRow, SymbolSuggestion, get_columns
 
 
 def get_provider(name: str, http_timeout: float = 15.0) -> BaseDataProvider:
@@ -118,3 +118,9 @@ class MarketDataService:
             rows=rows,
             invalid_symbols=invalid_symbols or [],
         )
+
+    async def search_symbols(self, query: str, limit: int = 8) -> SearchResponse:
+        """Search stock/ETF suggestions via the active data provider."""
+        raw_items = await self.provider.search_symbols(query, limit=limit)
+        suggestions = [SymbolSuggestion(**item) for item in raw_items]
+        return SearchResponse(query=query.strip(), results=suggestions)

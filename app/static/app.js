@@ -51,6 +51,10 @@
     activeColumnSetId: null,
     editingColumnSetId: null,
     columnSearchTerm: "",
+    suggestions: [],
+    highlightedIndex: -1,
+    searchDebounceTimer: null,
+    searchAbortController: null,
     lastResponse: null,
     loading: false,
     feedbackTimer: null,
@@ -61,6 +65,7 @@
     demoBanner: document.getElementById("demoBanner"),
     symbolForm: document.getElementById("symbolForm"),
     symbolInput: document.getElementById("symbolInput"),
+    autocompleteMenu: document.getElementById("autocompleteMenu"),
     getDataBtn: document.getElementById("getDataBtn"),
     clearSymbolsBtn: document.getElementById("clearSymbolsBtn"),
     symbolChips: document.getElementById("symbolChips"),
@@ -160,10 +165,137 @@
       }
     }
     el.symbolInput.value = "";
+    closeAutocomplete();
     saveJson(STORAGE_KEYS.symbols, state.symbols);
     renderChips();
     renderWatchlists();
     return true;
+  }
+
+  // --- Symbol Autocomplete ---
+
+  function getActiveSearchFragment(raw) {
+    const match = raw.match(/^(.*[,;\n])\s*([^,;\n]*)$/);
+    if (match) {
+      return { prefix: match[1], query: match[2].trim() };
+    }
+    return { prefix: "", query: raw.trim() };
+  }
+
+  function closeAutocomplete() {
+    state.suggestions = [];
+    state.highlightedIndex = -1;
+    el.autocompleteMenu.innerHTML = "";
+    el.autocompleteMenu.classList.add("hidden");
+    el.symbolInput.setAttribute("aria-expanded", "false");
+  }
+
+  function selectAutocompleteSuggestion(item) {
+    if (!item || !item.symbol) return;
+    const { prefix } = getActiveSearchFragment(el.symbolInput.value);
+    const priorTokens = parseSymbolTokens(prefix);
+    const toAdd = [...priorTokens, item.symbol];
+    const existing = new Set(state.symbols);
+    for (const sym of toAdd) {
+      if (!existing.has(sym)) {
+        existing.add(sym);
+        state.symbols.push(sym);
+      }
+    }
+    el.symbolInput.value = "";
+    closeAutocomplete();
+    saveJson(STORAGE_KEYS.symbols, state.symbols);
+    renderChips();
+    renderWatchlists();
+    fetchAndRender(false);
+    el.symbolInput.focus();
+  }
+
+  function renderAutocomplete() {
+    el.autocompleteMenu.innerHTML = "";
+    if (!state.suggestions || state.suggestions.length === 0) {
+      closeAutocomplete();
+      return;
+    }
+
+    const selectedSet = new Set(state.symbols);
+    state.suggestions.forEach((item, index) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `autocomplete-item${index === state.highlightedIndex ? " active" : ""}`;
+      btn.setAttribute("role", "option");
+      btn.setAttribute("aria-selected", index === state.highlightedIndex ? "true" : "false");
+
+      const left = document.createElement("div");
+      left.className = "autocomplete-left";
+
+      const symSpan = document.createElement("span");
+      symSpan.className = "autocomplete-sym";
+      symSpan.textContent = item.symbol;
+
+      const nameSpan = document.createElement("span");
+      nameSpan.className = "autocomplete-name";
+      nameSpan.textContent = item.name;
+
+      left.append(symSpan, nameSpan);
+
+      const meta = document.createElement("div");
+      meta.className = "autocomplete-meta";
+      if (selectedSet.has(item.symbol)) {
+        const added = document.createElement("span");
+        added.className = "autocomplete-added";
+        added.textContent = "Added";
+        meta.appendChild(added);
+      }
+      if (item.exchange) {
+        const exch = document.createElement("span");
+        exch.className = "tag-badge";
+        exch.textContent = item.exchange;
+        meta.appendChild(exch);
+      }
+      if (item.type) {
+        const type = document.createElement("span");
+        type.className = "tag-badge";
+        type.textContent = item.type;
+        meta.appendChild(type);
+      }
+
+      btn.append(left, meta);
+      btn.addEventListener("mousedown", (event) => {
+        event.preventDefault();
+        selectAutocompleteSuggestion(item);
+      });
+      el.autocompleteMenu.appendChild(btn);
+    });
+
+    el.autocompleteMenu.classList.remove("hidden");
+    el.symbolInput.setAttribute("aria-expanded", "true");
+  }
+
+  async function runAutocompleteSearch(query) {
+    if (state.searchAbortController) {
+      state.searchAbortController.abort();
+    }
+    const controller = new AbortController();
+    state.searchAbortController = controller;
+
+    try {
+      const resp = await fetch(
+        `/api/search?q=${encodeURIComponent(query)}&limit=8`,
+        { signal: controller.signal }
+      );
+      if (!resp.ok) return;
+      const payload = await resp.json();
+      const { query: currentQuery } = getActiveSearchFragment(el.symbolInput.value);
+      if (currentQuery.toLowerCase() !== query.toLowerCase()) return;
+      state.suggestions = payload.results || [];
+      state.highlightedIndex = state.suggestions.length > 0 ? 0 : -1;
+      renderAutocomplete();
+    } catch (err) {
+      if (err && err.name !== "AbortError") {
+        closeAutocomplete();
+      }
+    }
   }
 
   function renderChips() {
@@ -722,8 +854,50 @@
   }
 
   function bindEvents() {
+    el.symbolInput.addEventListener("input", () => {
+      if (state.searchDebounceTimer) clearTimeout(state.searchDebounceTimer);
+      const { query } = getActiveSearchFragment(el.symbolInput.value);
+      const cleanQ = query.replace(/^\$+/, "");
+      if (!cleanQ) {
+        closeAutocomplete();
+        return;
+      }
+      state.searchDebounceTimer = setTimeout(() => {
+        runAutocompleteSearch(cleanQ);
+      }, 180);
+    });
+
+    el.symbolInput.addEventListener("keydown", (event) => {
+      if (el.autocompleteMenu.classList.contains("hidden") || state.suggestions.length === 0) {
+        return;
+      }
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        state.highlightedIndex = (state.highlightedIndex + 1) % state.suggestions.length;
+        renderAutocomplete();
+      } else if (event.key === "ArrowUp") {
+        event.preventDefault();
+        state.highlightedIndex =
+          (state.highlightedIndex - 1 + state.suggestions.length) % state.suggestions.length;
+        renderAutocomplete();
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        closeAutocomplete();
+      } else if (event.key === "Enter" && state.highlightedIndex >= 0) {
+        event.preventDefault();
+        selectAutocompleteSuggestion(state.suggestions[state.highlightedIndex]);
+      }
+    });
+
+    document.addEventListener("click", (event) => {
+      if (!el.symbolForm.contains(event.target)) {
+        closeAutocomplete();
+      }
+    });
+
     el.symbolForm.addEventListener("submit", (event) => {
       event.preventDefault();
+      closeAutocomplete();
       const added = addSymbolsFromInput();
       if (added || state.symbols.length > 0) {
         fetchAndRender(false);

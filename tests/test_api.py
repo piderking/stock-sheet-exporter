@@ -147,6 +147,20 @@ def test_data_endpoint_rejects_empty_symbols() -> None:
     assert "valid stock symbol" in response.json()["detail"].lower()
 
 
+def test_search_endpoint() -> None:
+    by_name = client.get("/api/search", params={"q": "baidu", "limit": 5})
+    assert by_name.status_code == 200
+    body = by_name.json()
+    assert body["query"] == "baidu"
+    assert len(body["results"]) == 1
+    assert body["results"][0]["symbol"] == "BIDU"
+    assert body["results"][0]["name"] == "Baidu, Inc."
+
+    by_prefix = client.get("/api/search", params={"q": "aa", "limit": 5})
+    assert by_prefix.status_code == 200
+    assert by_prefix.json()["results"][0]["symbol"] == "AAPL"
+
+
 def test_export_tsv_with_headers_revenue_units_and_large_integer() -> None:
     raw_resp = client.post(
         "/api/export/tsv",

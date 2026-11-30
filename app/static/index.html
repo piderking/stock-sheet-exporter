@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Stock Sheet Exporter</title>
-  <link rel="stylesheet" href="/static/styles.css?v=20261129-2" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261129-3" />
 </head>
 <body>
   <div class="page">
@@ -36,12 +36,24 @@
 
         <form id="symbolForm" class="symbol-input-row" autocomplete="off">
           <label class="sr-only" for="symbolInput">Enter stock symbols</label>
-          <input
-            id="symbolInput"
-            type="text"
-            class="text-input"
-            placeholder="Type or paste symbols (e.g. BIDU, AAPL, MSFT, NVDA)..."
-          />
+          <div class="symbol-input-wrap">
+            <input
+              id="symbolInput"
+              type="text"
+              class="text-input"
+              placeholder="Search symbol or company (e.g. AAPL, Apple, Baidu, SCHD)..."
+              role="combobox"
+              aria-autocomplete="list"
+              aria-expanded="false"
+              aria-controls="autocompleteMenu"
+            />
+            <div
+              id="autocompleteMenu"
+              class="autocomplete-menu hidden"
+              role="listbox"
+              aria-label="Stock symbol suggestions"
+            ></div>
+          </div>
           <button type="submit" id="addSymbolsBtn" class="btn btn-secondary">Add</button>
           <button type="button" id="getDataBtn" class="btn btn-primary">Get Data</button>
           <button type="button" id="clearSymbolsBtn" class="btn btn-ghost">Clear</button>
@@ -196,6 +208,6 @@
     </main>
   </div>
 
-  <script src="/static/app.js?v=20261129-2" defer></script>
+  <script src="/static/app.js?v=20261129-3" defer></script>
 </body>
 </html>

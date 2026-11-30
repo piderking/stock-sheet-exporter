@@ -146,6 +146,7 @@ See [`.env.example`](.env.example):
 
 - `GET /api/health` — Service health, version, and active provider (`live` or `mock`).
 - `GET /api/schema` — Full list of 102 `ColumnSpec` objects and 8 built-in `ColumnPreset` definitions.
+- `GET /api/search?q=<query>&limit=8` — Instant ticker & company name autocomplete for the symbol picker.
 - `POST /api/data` — Fetch structured rows for `symbols` / `symbols_text` and optional `columns`.
 - `POST /api/export/tsv` — Excel-ready CRLF tab-separated output (`include_headers`, `revenue_unit`: `raw` \| `billions` \| `short`).
 - `POST /api/export/csv` — Downloadable RFC 4180 CSV (`stock-data.csv`).

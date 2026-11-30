@@ -1186,3 +1186,19 @@ class HealthResponse(BaseModel):
     provider: str
     demo_mode: bool
     version: str
+
+
+class SymbolSuggestion(BaseModel):
+    """Single stock or ETF autocomplete suggestion."""
+
+    symbol: str
+    name: str
+    exchange: str = ""
+    type: str = ""
+
+
+class SearchResponse(BaseModel):
+    """Autocomplete search results returned by /api/search."""
+
+    query: str
+    results: list[SymbolSuggestion] = Field(default_factory=list)

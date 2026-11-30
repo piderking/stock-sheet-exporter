@@ -10,10 +10,12 @@ from app.providers.live_provider import (
     parse_compact_number_str,
     parse_float_str,
     parse_percent_str,
+    parse_stockanalysis_search_results,
     parse_stockanalysis_statistics,
     parse_tradingview_scan,
     parse_wallstreetzen_html,
     parse_yahoo_quote_summary,
+    parse_yahoo_search_results,
 )
 
 
@@ -303,3 +305,29 @@ def test_parse_tradingview_scan_extended() -> None:
     assert round(parsed["AAPL"]["div_yield_fwd"], 4) == 0.0030
     assert "peg_ttm" not in parsed["JNJ"]
     assert "div_yield_fwd" not in parsed["JNJ"]
+
+
+def test_parse_search_results() -> None:
+    yahoo_payload = {
+        "quotes": [
+            {"symbol": "APC.DE", "shortname": "Apple Inc.", "quoteType": "EQUITY", "exchDisp": "Frankfurt"},
+            {"symbol": "AAPL", "longname": "Apple Inc.", "quoteType": "EQUITY", "exchDisp": "NASDAQ", "typeDisp": "Equity"},
+            {"symbol": "BTC-USD", "shortname": "Bitcoin USD", "quoteType": "CRYPTOCURRENCY"},
+            {"symbol": "SCHD", "longname": "Schwab U.S. Dividend Equity ETF", "quoteType": "ETF", "exchDisp": "NYSEArca", "typeDisp": "ETF"},
+        ]
+    }
+    y_res = parse_yahoo_search_results(yahoo_payload, limit=5)
+    assert [item["symbol"] for item in y_res] == ["AAPL", "SCHD", "APC.DE"]
+    assert y_res[0]["name"] == "Apple Inc."
+    assert y_res[1]["type"] == "ETF"
+
+    sa_payload = {
+        "data": [
+            {"id": "AAPL", "s": "AAPL", "t": "s", "n": "Apple Inc."},
+            {"id": "TSX-APLE", "s": "tsx/APLE", "t": "sy", "n": "Foreign ETF"},
+            {"id": "SCHD", "s": "SCHD", "t": "e", "n": "Schwab U.S. Dividend Equity ETF"},
+        ]
+    }
+    sa_res = parse_stockanalysis_search_results(sa_payload, limit=5)
+    assert [item["symbol"] for item in sa_res] == ["AAPL", "SCHD"]
+    assert sa_res[1]["type"] == "ETF"
