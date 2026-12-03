@@ -10,9 +10,9 @@ A fast, Railway-hosted web application for picking stock/ETF symbols, customizin
 
 ## Key Features
 
-- **102 Financial, Estimate, Ownership & Technical Columns:** Pulls everything from Dad's core 17 metrics (Price, Forward Yield, 3-Year EPS & Revenue Estimates, ROE, Institutional Ownership %, TTM & Forward PEG, Latest Quarter EPS & Revenue) up to full Valuation multiples, Income/Balance Sheet/Cash Flow statements, Dividends & Buybacks, Short Interest, Altman Z / Piotroski F scores, and TradingView technicals.
-- **Editable Watchlists (Persisted in Browser):** Click any watchlist pill (`Dad's Sample`, `Starter Tech`, `Dividend Mix`, or your own) to load symbols, click **✎** to rename, edit symbols, or delete, or click **Update** whenever you modify the active chips.
-- **Editable Saved Column Sets (Persisted in Browser):** Switch instantly between built-in views (*Dad's Core (17)*, *Valuation*, *Dividends & Income*, *Growth & Estimates*, *Financials & Quality*, *Ownership & Short*, *Technicals & Momentum*, *All Columns (102)*), or customize checkboxes in **Choose Columns** and save/edit your own custom column sets.
+- **102 Financial, Estimate, Ownership & Technical Columns:** Pulls everything from the core 17 metrics (Price, Forward Yield, 3-Year EPS & Revenue Estimates, ROE, Institutional Ownership %, TTM & Forward PEG, Latest Quarter EPS & Revenue) up to full Valuation multiples, Income/Balance Sheet/Cash Flow statements, Dividends & Buybacks, Short Interest, Altman Z / Piotroski F scores, and TradingView technicals.
+- **Editable Watchlists (Persisted in Browser):** Click any watchlist pill (`Core Watchlist`, `Starter Tech`, `Dividend Mix`, or your own) to load symbols, click **✎** to rename, edit symbols, or delete, or click **Update** whenever you modify the active chips.
+- **Editable Saved Column Sets (Persisted in Browser):** Switch instantly between built-in views (*Dad Collection*, *Valuation*, *Dividends & Income*, *Growth & Estimates*, *Financials & Quality*, *Ownership & Short*, *Technicals & Momentum*, *All Columns (102)*), or customize checkboxes in **Choose Columns** and save/edit your own custom column sets.
 - **One-Click Copy for Excel:** Copies tab-separated values (`\t` + `\r\n`) with optional header row and selectable Revenue formatting:
   - `Rev: Raw $` — plain integer dollars (ideal for Excel math & formulas)
   - `Rev: Billions (19.04)` — numeric billions to 2 decimals
@@ -47,7 +47,7 @@ For offline development or tests, set `DATA_PROVIDER=mock` to use [MockDataProvi
 
 ## Supported Columns (102 Total)
 
-The first 17 columns make up **Dad's Core (17)** (enabled by default). Expand **Choose Columns** in the UI or call `GET /api/schema` to inspect all 102 fields:
+The first 17 columns make up **Dad Collection** (enabled by default). Expand **Choose Columns** in the UI or call `GET /api/schema` to inspect all 102 fields:
 
 <details>
 <summary><strong>Core 17 Columns (Default Visible)</strong></summary>

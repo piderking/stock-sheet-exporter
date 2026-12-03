@@ -13,7 +13,7 @@
   const DEFAULT_SYMBOLS = ["BIDU", "AAPL", "MSFT", "NVDA"];
 
   const DEFAULT_WATCHLISTS = [
-    { id: "wl-dad", name: "Dad's Sample", symbols: ["BIDU", "AAPL", "MSFT", "NVDA", "JNJ"] },
+    { id: "wl-core", name: "Core Watchlist", symbols: ["BIDU", "AAPL", "MSFT", "NVDA", "JNJ"] },
     { id: "wl-tech", name: "Starter Tech", symbols: ["AAPL", "MSFT", "NVDA", "GOOGL", "AMZN", "META"] },
     { id: "wl-div", name: "Dividend Mix", symbols: ["SCHD", "JNJ", "KO", "O", "VOO"] },
   ];
@@ -1088,8 +1088,8 @@
     });
 
     el.resetColsBtn.addEventListener("click", () => {
-      state.activeColumnSetId = "dads-core";
-      saveJson(STORAGE_KEYS.activeColumnSetId, "dads-core");
+      state.activeColumnSetId = "dad-collection";
+      saveJson(STORAGE_KEYS.activeColumnSetId, "dad-collection");
       applySelectedColumns(
         state.schemaColumns.filter((c) => c.default_visible !== false).map((c) => c.key)
       );
@@ -1161,6 +1161,23 @@
       : DEFAULT_WATCHLISTS.map((w) => ({ ...w, symbols: [...w.symbols] }));
     state.activeWatchlistId = loadJson(STORAGE_KEYS.activeWatchlistId, state.watchlists[0]?.id || null);
 
+    // Migrate any legacy default watchlist naming in localStorage
+    let watchlistsMigrated = false;
+    state.watchlists = state.watchlists.map((w) => {
+      if (w.id === "wl-dad" || w.name === "Dad's Sample") {
+        watchlistsMigrated = true;
+        if (state.activeWatchlistId === w.id) {
+          state.activeWatchlistId = "wl-core";
+        }
+        return { ...w, id: "wl-core", name: "Core Watchlist" };
+      }
+      return w;
+    });
+    if (watchlistsMigrated) {
+      saveJson(STORAGE_KEYS.watchlists, state.watchlists);
+      saveJson(STORAGE_KEYS.activeWatchlistId, state.activeWatchlistId);
+    }
+
     const savedSymbols = loadJson(STORAGE_KEYS.symbols, null);
     state.symbols = Array.isArray(savedSymbols) && savedSymbols.length > 0
       ? savedSymbols
@@ -1193,7 +1210,28 @@
           columns: [...p.columns],
         }));
       }
-      state.activeColumnSetId = loadJson(STORAGE_KEYS.activeColumnSetId, "dads-core");
+      state.activeColumnSetId = loadJson(STORAGE_KEYS.activeColumnSetId, "dad-collection");
+
+      // Migrate legacy preset naming to Dad Collection in localStorage
+      let colSetsMigrated = false;
+      state.columnSets = state.columnSets.map((s) => {
+        if (s.id === "dads-core" || s.name === "Dad's Core (17)") {
+          colSetsMigrated = true;
+          if (state.activeColumnSetId === s.id) {
+            state.activeColumnSetId = "dad-collection";
+          }
+          return { ...s, id: "dad-collection", name: "Dad Collection" };
+        }
+        return s;
+      });
+      if (state.activeColumnSetId === "dads-core") {
+        state.activeColumnSetId = "dad-collection";
+        colSetsMigrated = true;
+      }
+      if (colSetsMigrated) {
+        saveJson(STORAGE_KEYS.columnSets, state.columnSets);
+        saveJson(STORAGE_KEYS.activeColumnSetId, state.activeColumnSetId);
+      }
 
       const savedCols = loadJson(STORAGE_KEYS.columns, null);
       const filteredSaved = Array.isArray(savedCols)

@@ -62,6 +62,8 @@ def test_schema_endpoint_and_presets() -> None:
         "latest_qtr_period",
     ]
     assert len(body["presets"]) == len(COLUMN_PRESETS)
+    assert body["presets"][0]["id"] == "dad-collection"
+    assert body["presets"][0]["name"] == "Dad Collection"
     for preset in body["presets"]:
         assert preset["columns"], f"Preset {preset['id']} has no columns"
         for key in preset["columns"]:
@@ -76,6 +78,8 @@ def test_pages_and_running_docs_serve_html() -> None:
     assert "Stock Sheet Exporter" in home.text
     assert "Copy for Excel" in home.text
     assert "columnSetButtons" in home.text
+    assert "Dad Collection" in home.text
+    assert "Dad's" not in home.text
     assert "/static/app.js?v=" in home.text
 
     static_js = client.get("/static/app.js")
@@ -87,6 +91,8 @@ def test_pages_and_running_docs_serve_html() -> None:
     assert "text/html" in guide.headers["content-type"]
     assert guide.headers.get("cache-control") == "no-cache"
     assert "Column Dictionary" in guide.text
+    assert "Dad Collection" in guide.text
+    assert "Dad's" not in guide.text
 
     docs = client.get("/docs")
     assert docs.status_code == 200

@@ -415,6 +415,40 @@ def parse_stockanalysis_statistics(payload: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in out.items() if v is not None or k in {"peg_fwd", "peg_fwd_explicit_na", "has_ratios"}}
 
 
+def parse_stockanalysis_forecast(payload: dict[str, Any]) -> dict[str, float]:
+    """Extract S&P Global annual consensus EPS and revenue baselines from StockAnalysis forecast JSON."""
+    nodes = payload.get("nodes")
+    if not isinstance(nodes, list) or len(nodes) <= 2 or not isinstance(nodes[2], dict):
+        return {}
+    raw_data = nodes[2].get("data")
+    if not raw_data:
+        return {}
+    node2 = decode_sveltekit_data(raw_data)
+    if not isinstance(node2, dict):
+        return {}
+
+    annual = (node2.get("estimates") or {}).get("stats", {}).get("annual")
+    if not isinstance(annual, dict):
+        return {}
+
+    out: dict[str, float] = {}
+    mapping = (
+        ("epsThis", "last", "sa_eps_last"),
+        ("epsThis", "this", "sa_eps_fy0"),
+        ("epsNext", "this", "sa_eps_fy1"),
+        ("revenueThis", "last", "sa_rev_last"),
+        ("revenueThis", "this", "sa_rev_fy0"),
+        ("revenueNext", "this", "sa_rev_fy1"),
+    )
+    for section, field, out_key in mapping:
+        blk = annual.get(section)
+        if isinstance(blk, dict):
+            val = blk.get(field)
+            if isinstance(val, (int, float)):
+                out[out_key] = float(val)
+    return out
+
+
 def _yraw(obj: Any, *keys: str) -> Any:
     cur = obj
     for key in keys:
@@ -729,30 +763,82 @@ def _align_metric_series(
 def merge_fy2_estimates(
     yahoo_data: dict[str, Any],
     wsz_data: dict[str, dict[int, float]],
+    sa_stats: dict[str, Any] | None = None,
+    sa_forecast: dict[str, float] | None = None,
     fx_rate: float = 1.0,
 ) -> dict[str, float | None]:
-    """Align FY0/FY+1/FY+2 EPS and Revenue estimates across Yahoo and WallStreetZen."""
+    """Align FY0/FY+1/FY+2 EPS and Revenue estimates across Yahoo, S&P Global (SA), and WallStreetZen."""
+    rate = fx_rate if fx_rate and fx_rate > 0 else 1.0
+    stats = sa_stats or {}
+    forecast = sa_forecast or {}
+
+    def _sa_val(key: str) -> float | None:
+        v = forecast.get(key)
+        return (float(v) / rate) if isinstance(v, (int, float)) else None
+
     fy0_year = yahoo_data.get("fy0_year")
     fy1_year = yahoo_data.get("fy1_year")
 
-    eps0, eps1, eps2 = _align_metric_series(
+    yh_eps0 = _first_not_none(yahoo_data.get("eps_fy0"), _sa_val("sa_eps_fy0"))
+    yh_eps1 = _first_not_none(yahoo_data.get("eps_fy1"), _sa_val("sa_eps_fy1"))
+    yh_rev0 = _first_not_none(yahoo_data.get("rev_fy0"), _sa_val("sa_rev_fy0"))
+    yh_rev1 = _first_not_none(yahoo_data.get("rev_fy1"), _sa_val("sa_rev_fy1"))
+
+    eps0, eps1, wsz_eps2 = _align_metric_series(
         fy0_year=fy0_year,
         fy1_year=fy1_year,
-        yh_y0=yahoo_data.get("eps_fy0"),
-        yh_y1=yahoo_data.get("eps_fy1"),
+        yh_y0=yh_eps0,
+        yh_y1=yh_eps1,
         wsz_by_year=wsz_data.get("eps_by_year") or {},
-        fx_rate=fx_rate,
+        fx_rate=rate,
         round_digits=4,
     )
-    rev0, rev1, rev2 = _align_metric_series(
+    rev0, rev1, wsz_rev2 = _align_metric_series(
         fy0_year=fy0_year,
         fy1_year=fy1_year,
-        yh_y0=yahoo_data.get("rev_fy0"),
-        yh_y1=yahoo_data.get("rev_fy1"),
+        yh_y0=yh_rev0,
+        yh_y1=yh_rev1,
         wsz_by_year=wsz_data.get("rev_by_year") or {},
-        fx_rate=fx_rate,
+        fx_rate=rate,
         round_digits=None,
     )
+
+    sa_rev_last = _sa_val("sa_rev_last")
+    rev_g3y = stats.get("rev_growth_3y")
+    sp_rev2: float | None = None
+    if (
+        sa_rev_last is not None
+        and sa_rev_last > 0
+        and isinstance(rev_g3y, (int, float))
+        and rev_g3y > -1.0
+    ):
+        sp_rev2 = sa_rev_last * ((1.0 + float(rev_g3y)) ** 3)
+    rev2 = _first_not_none(sp_rev2, wsz_rev2)
+
+    sa_eps_last = _sa_val("sa_eps_last")
+    sa_eps_fy0 = _sa_val("sa_eps_fy0")
+    eps_g3y = stats.get("eps_growth_3y")
+    sp_eps2: float | None = None
+    if (
+        sa_eps_last is not None
+        and sa_eps_last > 0
+        and isinstance(eps_g3y, (int, float))
+        and eps_g3y > -1.0
+    ):
+        sp_eps2 = round(sa_eps_last * ((1.0 + float(eps_g3y)) ** 3), 4)
+
+    agrees = (
+        sa_eps_fy0 is not None
+        and sa_eps_fy0 > 0
+        and eps0 is not None
+        and eps0 > 0
+        and abs(sa_eps_fy0 - eps0) / eps0 <= 0.10
+    )
+    if sp_eps2 is not None and (agrees or eps0 is None):
+        eps2: float | None = sp_eps2
+    else:
+        eps2 = _first_not_none(wsz_eps2, sp_eps2)
+
     return {
         "eps_fy0": eps0,
         "eps_fy1": eps1,
@@ -1032,6 +1118,21 @@ class LiveMarketDataProvider(BaseDataProvider):
                 continue
         return {}
 
+    async def _fetch_stockanalysis_forecast(
+        self,
+        client: httpx.AsyncClient,
+        symbol: str,
+    ) -> dict[str, float]:
+        slug = symbol.lower()
+        url = f"https://stockanalysis.com/stocks/{slug}/forecast/__data.json"
+        try:
+            resp = await client.get(url)
+            if resp.status_code == 200:
+                return parse_stockanalysis_forecast(resp.json())
+        except Exception:
+            pass
+        return {}
+
     async def _fetch_yahoo(
         self,
         client: httpx.AsyncClient,
@@ -1194,23 +1295,24 @@ class LiveMarketDataProvider(BaseDataProvider):
 
         async def _fetch_primary(
             sym: str,
-        ) -> tuple[str, dict[str, Any], dict[str, Any], float]:
+        ) -> tuple[str, dict[str, Any], dict[str, float], dict[str, Any], float]:
             async with semaphore:
                 sa_task = self._fetch_stockanalysis(client, sym)
+                sa_fc_task = self._fetch_stockanalysis_forecast(client, sym)
                 yh_task = self._fetch_yahoo(client, sym)
-                sa_data, (yh_data, fx_rate) = await asyncio.gather(sa_task, yh_task)
-                return sym, sa_data, yh_data, fx_rate
+                sa_data, sa_fc, (yh_data, fx_rate) = await asyncio.gather(sa_task, sa_fc_task, yh_task)
+                return sym, sa_data, sa_fc, yh_data, fx_rate
 
         primary_results = await asyncio.gather(*(_fetch_primary(sym) for sym in symbols))
 
         symbol_exchanges: dict[str, str | None] = {}
-        primary_map: dict[str, tuple[dict[str, Any], dict[str, Any], float]] = {}
-        for sym, sa_data, yh_data, fx_rate in primary_results:
-            primary_map[sym] = (sa_data, yh_data, fx_rate)
+        primary_map: dict[str, tuple[dict[str, Any], dict[str, float], dict[str, Any], float]] = {}
+        for sym, sa_data, sa_fc, yh_data, fx_rate in primary_results:
+            primary_map[sym] = (sa_data, sa_fc, yh_data, fx_rate)
             symbol_exchanges[sym] = sa_data.get("exchange") or yh_data.get("exchange")
 
         async def _fetch_wsz_for(sym: str) -> tuple[str, dict[str, dict[int, float]]]:
-            sa_data, yh_data, _ = primary_map[sym]
+            sa_data, _, yh_data, _ = primary_map[sym]
             asset_type = sa_data.get("asset_type") or yh_data.get("asset_type")
             has_identity = bool(sa_data or yh_data)
             if not has_identity or asset_type == "etf":
@@ -1225,7 +1327,7 @@ class LiveMarketDataProvider(BaseDataProvider):
 
         merged: dict[str, dict[str, Any] | Exception] = {}
         for sym in symbols:
-            sa_data, yh_data, fx_rate = primary_map[sym]
+            sa_data, sa_fc, yh_data, fx_rate = primary_map[sym]
             tv_data = tv_map.get(sym.upper()) or tv_map.get(sym.replace("-", ".").upper()) or {}
             wsz_data = wsz_map.get(sym, {"eps_by_year": {}, "rev_by_year": {}})
 
@@ -1236,9 +1338,26 @@ class LiveMarketDataProvider(BaseDataProvider):
                 merged[sym] = ValueError(f"Symbol '{sym}' not found")
                 continue
 
-            estimates = merge_fy2_estimates(yh_data, wsz_data, fx_rate=fx_rate)
+            estimates = merge_fy2_estimates(
+                yh_data,
+                wsz_data,
+                sa_stats=sa_data,
+                sa_forecast=sa_fc,
+                fx_rate=fx_rate,
+            )
 
-            if sa_data.get("has_ratios"):
+            eps_fy0 = estimates["eps_fy0"]
+            sa_pe_fwd = (
+                round(float(price) / float(eps_fy0), 2)
+                if (isinstance(price, (int, float)) and price > 0 and isinstance(eps_fy0, (int, float)) and eps_fy0 > 0)
+                else None
+            )
+            pe_fwd = _first_not_none(sa_pe_fwd, sa_data.get("pe_fwd"), yh_data.get("pe_fwd"))
+
+            eps_g3y = sa_data.get("eps_growth_3y")
+            if pe_fwd is not None and pe_fwd > 0 and isinstance(eps_g3y, (int, float)):
+                peg_fwd = round(float(pe_fwd) / (float(eps_g3y) * 100.0), 2) if eps_g3y > 0 else None
+            elif sa_data.get("has_ratios"):
                 peg_fwd = sa_data.get("peg_fwd")
             else:
                 peg_fwd = yh_data.get("peg_fwd")
@@ -1350,7 +1469,7 @@ class LiveMarketDataProvider(BaseDataProvider):
                     yh_data.get("pe_ttm"),
                     tv_data.get("pe_ttm"),
                 ),
-                "pe_fwd": _first_not_none(sa_data.get("pe_fwd"), yh_data.get("pe_fwd")),
+                "pe_fwd": pe_fwd,
                 "ps_ttm": _first_not_none(sa_data.get("ps_ttm"), tv_data.get("ps_ttm")),
                 "ps_fwd": sa_data.get("ps_fwd"),
                 "pb_ratio": _first_not_none(sa_data.get("pb_ratio"), tv_data.get("pb_ratio")),

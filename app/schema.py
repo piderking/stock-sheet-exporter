@@ -959,9 +959,9 @@ COLUMN_DEFINITIONS: list[ColumnSpec] = [
 
 COLUMN_PRESETS: list[ColumnPreset] = [
     ColumnPreset(
-        id="dads-core",
-        name="Dad's Core (17)",
-        description="Original 17 metrics requested from Seeking Alpha & TradingView",
+        id="dad-collection",
+        name="Dad Collection",
+        description="Core 17 fundamental, estimate, valuation, and quarterly metrics",
         columns=[col.key for col in COLUMN_DEFINITIONS if col.default_visible],
     ),
     ColumnPreset(

@@ -10,6 +10,7 @@ from app.providers.live_provider import (
     parse_compact_number_str,
     parse_float_str,
     parse_percent_str,
+    parse_stockanalysis_forecast,
     parse_stockanalysis_search_results,
     parse_stockanalysis_statistics,
     parse_tradingview_scan,
@@ -331,3 +332,73 @@ def test_parse_search_results() -> None:
     sa_res = parse_stockanalysis_search_results(sa_payload, limit=5)
     assert [item["symbol"] for item in sa_res] == ["AAPL", "SCHD"]
     assert sa_res[1]["type"] == "ETF"
+
+
+def test_parse_stockanalysis_forecast_and_sp_global_fy2() -> None:
+    sa_fc_payload = {
+        "nodes": [
+            {},
+            {},
+            {
+                "type": "data",
+                "data": [
+                    {"estimates": 1},
+                    {"stats": 2},
+                    {"annual": 3},
+                    {"epsThis": 4, "epsNext": 5, "revenueThis": 6, "revenueNext": 7},
+                    {"last": 8, "this": 9},
+                    {"this": 10},
+                    {"last": 11, "this": 12},
+                    {"this": 13},
+                    17.28,
+                    20.08,
+                    24.26,
+                    331_839_000_000.0,
+                    395_968_682_130.0,
+                    478_476_487_810.0,
+                ],
+            },
+        ]
+    }
+    sa_fc = parse_stockanalysis_forecast(sa_fc_payload)
+    assert sa_fc["sa_eps_last"] == 17.28
+    assert sa_fc["sa_eps_fy0"] == 20.08
+    assert sa_fc["sa_rev_last"] == 331_839_000_000.0
+
+    # MSFT scenario: WallStreetZen lacks 2029, S&P Global 3Y CAGR fills FY+2 cleanly
+    msft_yh = {
+        "fy0_year": 2027,
+        "fy1_year": 2028,
+        "eps_fy0": 20.0841,
+        "eps_fy1": 24.2636,
+        "rev_fy0": 395_968_682_130.0,
+        "rev_fy1": 478_476_487_810.0,
+    }
+    msft_wsz = {"eps_by_year": {2027: 20.45, 2028: 24.45}, "rev_by_year": {2027: 404e9, 2028: 487e9}}
+    msft_stats = {"eps_growth_3y": 0.2046, "rev_growth_3y": 0.2094}
+    merged_msft = merge_fy2_estimates(
+        msft_yh, msft_wsz, sa_stats=msft_stats, sa_forecast=sa_fc, fx_rate=1.0
+    )
+    assert round(merged_msft["eps_fy2"], 2) == 30.20
+    assert round(merged_msft["rev_fy2"] / 1e9, 2) == 587.00
+
+    # BIDU ADR scenario: S&P Global 3Y revenue CAGR gives USD revenue within 0.2% of Seeking Alpha
+    bidu_fc = {
+        "sa_eps_last": 55.2216,
+        "sa_eps_fy0": 34.2564,
+        "sa_rev_last": 129_079_000_000.0,
+    }
+    bidu_yh = {
+        "fy0_year": 2026,
+        "fy1_year": 2027,
+        "eps_fy0": 4.9492,
+        "eps_fy1": 5.7649,
+        "rev_fy0": 19_040_799_423.0,
+        "rev_fy1": 20_108_561_670.0,
+    }
+    bidu_stats = {"eps_growth_3y": -0.0562, "rev_growth_3y": 0.0464}
+    merged_bidu = merge_fy2_estimates(
+        bidu_yh, {"eps_by_year": {}, "rev_by_year": {}}, sa_stats=bidu_stats, sa_forecast=bidu_fc, fx_rate=6.6592
+    )
+    assert round(merged_bidu["rev_fy2"] / 1e9, 2) == 22.21
+    assert merged_bidu["eps_fy2"] is not None
