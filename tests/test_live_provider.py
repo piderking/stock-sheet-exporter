@@ -7,8 +7,10 @@ from app.providers.live_provider import (
     decode_sveltekit_data,
     map_tv_recommend,
     merge_fy2_estimates,
+    normalize_institutional_ownership,
     parse_compact_number_str,
     parse_float_str,
+    parse_nasdaq_forward_eps_cagr,
     parse_percent_str,
     parse_stockanalysis_forecast,
     parse_stockanalysis_search_results,
@@ -402,3 +404,55 @@ def test_parse_stockanalysis_forecast_and_sp_global_fy2() -> None:
     )
     assert round(merged_bidu["rev_fy2"] / 1e9, 2) == 22.21
     assert merged_bidu["eps_fy2"] is not None
+
+
+def test_normalize_institutional_ownership_and_nasdaq_cagr() -> None:
+    # ON exceeds 100% due to short/13F overlap -> capped cleanly to 1 - insider
+    assert normalize_institutional_ownership(1.0524, 0.0032) == 0.9968
+    assert normalize_institutional_ownership(1.02, None) == 1.0
+    assert normalize_institutional_ownership(0.7618, 0.0887) == 0.7618
+    assert normalize_institutional_ownership(None, 0.05) is None
+
+    lly_payload = {
+        "data": {
+            "yearlyForecast": {
+                "rows": [
+                    {"fiscalEnd": "Dec 2026", "consensusEPSForecast": 35.73},
+                    {"fiscalEnd": "Dec 2027", "consensusEPSForecast": 51.33},
+                    {"fiscalEnd": "Dec 2028", "consensusEPSForecast": 58.72},
+                    {"fiscalEnd": "Dec 2029", "consensusEPSForecast": 59.82},
+                ]
+            }
+        }
+    }
+    assert round(parse_nasdaq_forward_eps_cagr(lly_payload) * 100, 2) == 18.74
+
+    tgt_payload = {
+        "data": {
+            "yearlyForecast": {
+                "rows": [
+                    {"fiscalEnd": "Jan 2027", "consensusEPSForecast": 8.98},
+                    {"fiscalEnd": "Jan 2028", "consensusEPSForecast": 9.69},
+                    {"fiscalEnd": "Jan 2029", "consensusEPSForecast": 10.67},
+                    {"fiscalEnd": "Jan 2030", "consensusEPSForecast": 11.34},
+                ]
+            }
+        }
+    }
+    assert round(parse_nasdaq_forward_eps_cagr(tgt_payload) * 100, 2) == 8.09
+
+    crdo_payload = {
+        "data": {
+            "yearlyForecast": {
+                "rows": [
+                    {"fiscalEnd": "Apr 2027", "consensusEPSForecast": 4.59},
+                    {"fiscalEnd": "Apr 2028", "consensusEPSForecast": 7.70},
+                    {"fiscalEnd": "Apr 2029", "consensusEPSForecast": 9.98},
+                ]
+            }
+        }
+    }
+    assert round(parse_nasdaq_forward_eps_cagr(crdo_payload) * 100, 2) == 47.45
+
+    short_payload = {"data": {"yearlyForecast": {"rows": [{"consensusEPSForecast": 1.0}, {"consensusEPSForecast": 2.0}]}}}
+    assert parse_nasdaq_forward_eps_cagr(short_payload) is None

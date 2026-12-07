@@ -1008,6 +1008,45 @@ def parse_stockanalysis_search_results(
     return results
 
 
+def normalize_institutional_ownership(
+    inst_pct: float | None,
+    insider_pct: float | None = None,
+) -> float | None:
+    """Cap institutional ownership so total reported ownership never exceeds 100%."""
+    if inst_pct is None:
+        return None
+    val = max(0.0, float(inst_pct))
+    cap = max(0.0, 1.0 - max(0.0, float(insider_pct))) if insider_pct is not None else 1.0
+    if val > cap:
+        return round(cap, 6)
+    return val
+
+
+def parse_nasdaq_forward_eps_cagr(payload: dict[str, Any]) -> float | None:
+    """Compute forward multi-year consensus EPS CAGR from Nasdaq yearlyForecast rows."""
+    rows = ((payload.get("data") or {}).get("yearlyForecast") or {}).get("rows")
+    if not isinstance(rows, list):
+        return None
+
+    vals: list[float] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        eps = row.get("consensusEPSForecast")
+        if isinstance(eps, (int, float)):
+            vals.append(float(eps))
+
+    if len(vals) < 3:
+        return None
+
+    first, last = vals[0], vals[-1]
+    if first <= 0:
+        return None
+    if last <= 0:
+        return -1.0
+    return (last / first) ** (1.0 / (len(vals) - 1)) - 1.0
+
+
 class LiveMarketDataProvider(BaseDataProvider):
     """Live provider combining StockAnalysis, Yahoo Finance, TradingView, and WallStreetZen."""
 
@@ -1228,6 +1267,28 @@ class LiveMarketDataProvider(BaseDataProvider):
                     continue
         return {"eps_by_year": {}, "rev_by_year": {}}
 
+    async def _fetch_nasdaq_forward_eps_cagr(
+        self,
+        client: httpx.AsyncClient,
+        symbol: str,
+    ) -> float | None:
+        nasdaq_sym = symbol.upper().replace("-", ".")
+        url = f"https://api.nasdaq.com/api/analyst/{nasdaq_sym}/earnings-forecast"
+        try:
+            resp = await client.get(
+                url,
+                headers={
+                    "Origin": "https://www.nasdaq.com",
+                    "Referer": "https://www.nasdaq.com/",
+                },
+                timeout=8.0,
+            )
+            if resp.status_code == 200:
+                return parse_nasdaq_forward_eps_cagr(resp.json())
+        except Exception:
+            pass
+        return None
+
     async def search_symbols(self, query: str, limit: int = 8) -> list[dict[str, str]]:
         """Search stock and ETF symbols via Yahoo Finance with StockAnalysis fallback."""
         cleaned = query.strip().lstrip("$")
@@ -1320,16 +1381,29 @@ class LiveMarketDataProvider(BaseDataProvider):
             async with semaphore:
                 return sym, await self._fetch_wallstreetzen(client, sym, symbol_exchanges[sym])
 
+        async def _fetch_nasdaq_for(sym: str) -> tuple[str, float | None]:
+            sa_data, _, yh_data, _ = primary_map[sym]
+            asset_type = sa_data.get("asset_type") or yh_data.get("asset_type")
+            has_identity = bool(sa_data or yh_data)
+            if not has_identity or asset_type == "etf":
+                return sym, None
+            async with semaphore:
+                return sym, await self._fetch_nasdaq_forward_eps_cagr(client, sym)
+
         tv_task = self._fetch_tradingview_batch(client, symbol_exchanges)
         wsz_tasks = [_fetch_wsz_for(sym) for sym in symbols]
-        tv_map, *wsz_list = await asyncio.gather(tv_task, *wsz_tasks)
-        wsz_map = dict(wsz_list)
+        nasdaq_tasks = [_fetch_nasdaq_for(sym) for sym in symbols]
+        tv_map, *secondary_list = await asyncio.gather(tv_task, *wsz_tasks, *nasdaq_tasks)
+        split_idx = len(symbols)
+        wsz_map = dict(secondary_list[:split_idx])
+        nasdaq_cagr_map = dict(secondary_list[split_idx:])
 
         merged: dict[str, dict[str, Any] | Exception] = {}
         for sym in symbols:
             sa_data, sa_fc, yh_data, fx_rate = primary_map[sym]
             tv_data = tv_map.get(sym.upper()) or tv_map.get(sym.replace("-", ".").upper()) or {}
             wsz_data = wsz_map.get(sym, {"eps_by_year": {}, "rev_by_year": {}})
+            nasdaq_fwd_cagr = nasdaq_cagr_map.get(sym)
 
             price = _first_not_none(sa_data.get("price"), yh_data.get("price"), tv_data.get("price"))
             company_name = _first_not_none(sa_data.get("company_name"), yh_data.get("company_name"))
@@ -1354,13 +1428,38 @@ class LiveMarketDataProvider(BaseDataProvider):
             )
             pe_fwd = _first_not_none(sa_pe_fwd, sa_data.get("pe_fwd"), yh_data.get("pe_fwd"))
 
-            eps_g3y = sa_data.get("eps_growth_3y")
-            if pe_fwd is not None and pe_fwd > 0 and isinstance(eps_g3y, (int, float)):
-                peg_fwd = round(float(pe_fwd) / (float(eps_g3y) * 100.0), 2) if eps_g3y > 0 else None
-            elif sa_data.get("has_ratios"):
+            if sa_data.get("peg_fwd_explicit_na"):
+                peg_fwd = None
+            elif pe_fwd is not None and pe_fwd > 0 and nasdaq_fwd_cagr is not None:
+                peg_fwd = round(float(pe_fwd) / (float(nasdaq_fwd_cagr) * 100.0), 2) if nasdaq_fwd_cagr > 0 else None
+            elif sa_data.get("has_ratios") and sa_data.get("peg_fwd") is not None:
                 peg_fwd = sa_data.get("peg_fwd")
             else:
                 peg_fwd = yh_data.get("peg_fwd")
+
+            div_rate_annual = _first_not_none(
+                sa_data.get("div_rate_annual"),
+                yh_data.get("div_rate_annual"),
+            )
+            live_div_yield = (
+                float(div_rate_annual) / float(price)
+                if (
+                    isinstance(div_rate_annual, (int, float))
+                    and div_rate_annual > 0
+                    and isinstance(price, (int, float))
+                    and price > 0
+                )
+                else None
+            )
+
+            raw_inst = _first_not_none(
+                sa_data.get("inst_ownership_pct"),
+                yh_data.get("inst_ownership_pct"),
+            )
+            inst_ownership_pct = normalize_institutional_ownership(
+                raw_inst,
+                sa_data.get("insider_ownership_pct"),
+            )
 
             merged[sym] = {
                 # Core 17
@@ -1368,6 +1467,7 @@ class LiveMarketDataProvider(BaseDataProvider):
                 "company_name": company_name or sym,
                 "price": price,
                 "div_yield_fwd": _first_not_none(
+                    live_div_yield,
                     sa_data.get("div_yield_fwd"),
                     yh_data.get("div_yield_fwd"),
                     tv_data.get("div_yield_fwd"),
@@ -1383,10 +1483,7 @@ class LiveMarketDataProvider(BaseDataProvider):
                     yh_data.get("roe_ttm"),
                     tv_data.get("roe_ttm"),
                 ),
-                "inst_ownership_pct": _first_not_none(
-                    sa_data.get("inst_ownership_pct"),
-                    yh_data.get("inst_ownership_pct"),
-                ),
+                "inst_ownership_pct": inst_ownership_pct,
                 "peg_ttm": tv_data.get("peg_ttm"),
                 "peg_fwd": peg_fwd,
                 "latest_qtr_eps": _first_not_none(
